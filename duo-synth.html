@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Duo Synth - 2台連携シンセ</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background: #1a1a2e;
+    color: #eee;
+    margin: 0;
+    padding: 20px;
+    min-height: 100vh;
+  }
+  h1 { text-align: center; color: #e94560; margin: 10px 0; font-size: 24px; }
+  .subtitle { text-align: center; color: #aaa; font-size: 14px; margin-bottom: 20px; }
+
+  .screen { display: none; }
+  .screen.active { display: block; }
+
+  .btn {
+    width: 100%;
+    padding: 16px;
+    margin: 10px 0;
+    font-size: 16px;
+    border: none;
+    border-radius: 12px;
+    cursor: pointer;
+    background: #0f3460;
+    color: #eee;
+    transition: all 0.2s;
+  }
+  .btn:hover { background: #1a4a7a; }
+  .btn.primary { background: #e94560; color: white; }
+  .btn.primary:hover { background: #ff6b6b; }
+  .btn.success { background: #00d9a3; color: #1a1a2e; }
+
+  textarea {
+    width: 100%;
+    height: 120px;
+    margin: 10px 0;
+    padding: 10px;
+    border-radius: 8px;
+    border: 1px solid #0f3460;
+    background: #16213e;
+    color: #eee;
+    font-size: 12px;
+    font-family: monospace;
+    word-break: break-all;
+  }
+
+  .module {
+    background: #16213e;
+    border-radius: 12px;
+    padding: 16px;
+    margin-bottom: 16px;
+  }
+  .module h3 {
+    margin: 0 0 12px 0;
+    color: #e94560;
+    font-size: 14px;
+    text-transform: uppercase;
+  }
+  .control {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 10px;
+  }
+  .control label { font-size: 14px; }
+  .control input[type="range"] { width: 55%; }
+  .control select {
+    width: 55%;
+    padding: 6px;
+    border-radius: 6px;
+    border: none;
+    background: #0f3460;
+    color: #eee;
+  }
+
+  .keyboard {
+    display: flex;
+    justify-content: center;
+    gap: 6px;
+    margin-top: 20px;
+    padding: 10px;
+    background: #16213e;
+    border-radius: 12px;
+    overflow-x: auto;
+  }
+  .key {
+    min-width: 44px;
+    height: 140px;
+    background: #fff;
+    color: #1a1a2e;
+    border: none;
+    border-radius: 0 0 6px 6px;
+    font-size: 12px;
+    font-weight: bold;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    padding-bottom: 10px;
+    cursor: pointer;
+    touch-action: none;
+    user-select: none;
+    box-shadow: 0 4px 0 #999;
+  }
+  .key:active, .key.pressed {
+    background: #e94560;
+    color: white;
+    transform: translateY(4px);
+    box-shadow: 0 0 0 #999;
+  }
+  .key.black {
+    background: #333;
+    color: #fff;
+    height: 90px;
+    margin-top: 0;
+    margin-left: -22px;
+    margin-right: -22px;
+    z-index: 2;
+    box-shadow: 0 4px 0 #000;
+  }
+  .key.black:active, .key.black.pressed {
+    background: #e94560;
+    box-shadow: 0 0 0 #000;
+  }
+
+  .status {
+    text-align: center;
+    padding: 10px;
+    border-radius: 8px;
+    background: #0f3460;
+    margin-bottom: 16px;
+    font-size: 14px;
+  }
+  .status.connected { background: #00d9a340; color: #00d9a3; }
+  .status.error { background: #e9456040; color: #ff6b6b; }
+
+  .hint {
+    font-size: 13px;
+    color: #aaa;
+    line-height: 1.6;
+    margin: 10px 0;
+  }
+
+  .value-display {
+    font-size: 12px;
+    color: #00d9ff;
+    min-width: 50px;
+    text-align: right;
+  }
+</style>
+</head>
+<body>
+
+<h1>🎹 Duo Synth</h1>
+<p class="subtitle">2台のスマホで同時に鳴らそう</p>
+
+<!-- モード選択 -->
+<div id="screen-mode" class="screen active">
+  <div class="module">
+    <h3>接続モードを選んでな</h3>
+    <p class="hint">
+      <b>ホスト：</b>部屋を作る側や。オファー（接続情報）を生成して、ゲストに送るで。<br><br>
+      <b>ゲスト：</b>部屋に入る側や。ホストからもらったオファーを貼り付けて接続するで。
+    </p>
+    <button class="btn primary" onclick="selectMode('host')">🏠 ホストになる</button>
+    <button class="btn primary" onclick="selectMode('guest')">🚪 ゲストとして入る</button>
+  </div>
+</div>
+
+<!-- ホスト：オファー生成 -->
+<div id="screen-host-offer" class="screen">
+  <div class="status" id="host-status">オファーを生成中やで...</div>
+  <div class="module">
+    <h3>📤 オファー（接続情報）</h3>
+    <p class="hint">下のテキストを全部コピーして、ゲストのスマホに送ってや。LINEとかメールでええで。</p>
+    <textarea id="offer-text" readonly placeholder="ここにオファーが表示されるで..."></textarea>
+    <button class="btn" onclick="copyOffer()">📋 コピーする</button>
+  </div>
+  <div class="module">
+    <h3>📥 アンサーを貼り付け</h3>
+    <p class="hint">ゲスト側でアンサーが生成されたら、そのテキストを下に貼り付けてな。</p>
+    <textarea id="answer-input" placeholder="ゲストからもらったアンサーをここに貼り付けてな..."></textarea>
+    <button class="btn success" onclick="connectHost()">🔗 接続する</button>
+  </div>
+</div>
+
+<!-- ゲスト：オファー入力 -->
+<div id="screen-guest" class="screen">
+  <div class="module">
+    <h3>📥 オファーを貼り付け</h3>
+    <p class="hint">ホストからもらったオファーを下に貼り付けて、「アンサー生成」ボタンを押してな。</p>
+    <textarea id="offer-input" placeholder="ホストからもらったオファーをここに貼り付けてな..."></textarea>
+    <button class="btn primary" onclick="createAnswer()">📤 アンサー生成</button>
+  </div>
+  <div class="module" id="answer-section" style="display:none;">
+    <h3>📤 アンサー（接続情報）</h3>
+    <p class="hint">下のテキストを全部コピーして、ホストに送り返してや。</p>
+    <textarea id="answer-text" readonly></textarea>
+    <button class="btn" onclick="copyAnswer()">📋 コピーする</button>
+    <p class="hint" style="color:#00d9a3;">ホストが接続したら、自動的にシンセ画面に切り替わるで。</p>
+  </div>
+</div>
+
+<!-- シンセ画面 -->
+<div id="screen-synth" class="screen">
+  <div class="status" id="conn-status">🟡 接続中...</div>
+
+  <div class="module">
+    <h3>🔊 オシレーター</h3>
+    <div class="control">
+      <label>波形</label>
+      <select id="waveform" onchange="paramChange()">
+        <option value="sine">サイン波</option>
+        <option value="square" selected>矩形波</option>
+        <option value="sawtooth">のこぎり波</option>
+        <option value="triangle">三角波</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="module">
+    <h3>🎛️ エンベロープ</h3>
+    <div class="control">
+      <label>アタック</label>
+      <input type="range" id="attack" min="0" max="1000" value="50" oninput="paramChange()">
+      <span class="value-display" id="attack-val">50ms</span>
+    </div>
+    <div class="control">
+      <label>ディケイ</label>
+      <input type="range" id="decay" min="10" max="1000" value="200" oninput="paramChange()">
+      <span class="value-display" id="decay-val">200ms</span>
+    </div>
+    <div class="control">
+      <label>サステイン</label>
+      <input type="range" id="sustain" min="0" max="100" value="70" oninput="paramChange()">
+      <span class="value-display" id="sustain-val">70%</span>
+    </div>
+    <div class="control">
+      <label>リリース</label>
+      <input type="range" id="release" min="10" max="2000" value="300" oninput="paramChange()">
+      <span class="value-display" id="release-val">300ms</span>
+    </div>
+  </div>
+
+  <div class="module">
+    <h3>🔉 フィルター</h3>
+    <div class="control">
+      <label>カットオフ</label>
+      <input type="range" id="cutoff" min="100" max="5000" value="2000" oninput="paramChange()">
+      <span class="value-display" id="cutoff-val">2000Hz</span>
+    </div>
+    <div class="control">
+      <label>レゾナンス</label>
+      <input type="range" id="resonance" min="0" max="20" value="5" oninput="paramChange()">
+      <span class="value-display" id="resonance-val">5</span>
+    </div>
+  </div>
+
+  <div class="keyboard" id="keyboard"></div>
+  <p class="hint" style="text-align:center;">鍵盤をタップしたら、自分のスマホと相手のスマホの両方で音が鳴るで！</p>
+</div>
+
+<script>
+// ===================== WebRTC =====================
+let pc = null;
+let dc = null;
+let mode = null;
+
+const config = {
+  iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
+};
+
+function selectMode(m) {
+  mode = m;
+  if (m === 'host') {
+    showScreen('screen-host-offer');
+    createOffer();
+  } else {
+    showScreen('screen-guest');
+  }
+}
+
+function showScreen(id) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+}
+
+async function createOffer() {
+  pc = new RTCPeerConnection(config);
+
+  dc = pc.createDataChannel('synth', { ordered: true });
+  setupDataChannel(dc);
+
+  pc.onicecandidate = (e) => {
+    if (!e.candidate) {
+      const offer = JSON.stringify(pc.localDescription);
+      document.getElementById('offer-text').value = offer;
+      document.getElementById('host-status').textContent = '✅ オファー生成完了！コピーして送ってな';
+    }
+  };
+
+  const offer = await pc.createOffer();
+  await pc.setLocalDescription(offer);
+}
+
+async function connectHost() {
+  const answerText = document.getElementById('answer-input').value.trim();
+  if (!answerText) return alert('アンサーを貼り付けてな！');
+
+  try {
+    const answer = JSON.parse(answerText);
+    await pc.setRemoteDescription(answer);
+    showScreen('screen-synth');
+    document.getElementById('conn-status').textContent = '🟢 ホスト（接続済み）';
+    document.getElementById('conn-status').classList.add('connected');
+    initAudio();
+    buildKeyboard();
+  } catch (e) {
+    alert('アンサーの形式がちゃうで。もういっぺん確認してな。');
+  }
+}
+
+async function createAnswer() {
+  const offerText = document.getElementById('offer-input').value.trim();
+  if (!offerText) return alert('オファーを貼り付けてな！');
+
+  try {
+    const offer = JSON.parse(offerText);
+
+    pc = new RTCPeerConnection(config);
+
+    pc.ondatachannel = (e) => {
+      dc = e.channel;
+      setupDataChannel(dc);
+    };
+
+    pc.onicecandidate = (e) => {
+      if (!e.candidate) {
+        const answer = JSON.stringify(pc.localDescription);
+        document.getElementById('answer-text').value = answer;
+        document.getElementById('answer-section').style.display = 'block';
+      }
+    };
+
+    await pc.setRemoteDescription(offer);
+    const answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
+
+  } catch (e) {
+    alert('オファーの形式がちゃうで。もういっぺん確認してな。');
+  }
+}
+
+function copyOffer() {
+  const el = document.getElementById('offer-text');
+  el.select();
+  document.execCommand('copy');
+  alert('コピーしたで！');
+}
+
+function copyAnswer() {
+  const el = document.getElementById('answer-text');
+  el.select();
+  document.execCommand('copy');
+  alert('コピーしたで！');
+}
+
+// ===================== DataChannel =====================
+function setupDataChannel(channel) {
+  channel.onopen = () => {
+    console.log('DataChannel opened');
+    if (mode === 'guest') {
+      showScreen('screen-synth');
+      document.getElementById('conn-status').textContent = '🟢 ゲスト（接続済み）';
+      document.getElementById('conn-status').classList.add('connected');
+      initAudio();
+      buildKeyboard();
+    }
+  };
+
+  channel.onmessage = (e) => {
+    const msg = JSON.parse(e.data);
+    if (msg.type === 'noteOn') {
+      playNoteLocal(msg.freq);
+      visualKeyDown(msg.freq);
+    } else if (msg.type === 'noteOff') {
+      stopNoteLocal(msg.freq);
+      visualKeyUp(msg.freq);
+    } else if (msg.type === 'param') {
+      applyRemoteParam(msg.key, msg.value);
+    }
+  };
+}
+
+function send(msg) {
+  if (dc && dc.readyState === 'open') {
+    dc.send(JSON.stringify(msg));
+  }
+}
+
+// ===================== Audio =====================
+let audioCtx = null;
+const activeVoices = new Map();
+
+function initAudio() {
+  if (!audioCtx) {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+}
+
+function getParam(id) {
+  const el = document.getElementById(id);
+  return el ? parseFloat(el.value) : 0;
+}
+
+function playNoteLocal(freq) {
+  if (!audioCtx) initAudio();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+
+  if (activeVoices.has(freq)) {
+    stopNoteLocal(freq);
+  }
+
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  const filter = audioCtx.createBiquadFilter();
+
+  osc.type = document.getElementById('waveform').value;
+  osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+
+  filter.type = 'lowpass';
+  filter.frequency.setValueAtTime(getParam('cutoff'), audioCtx.currentTime);
+  filter.Q.setValueAtTime(getParam('resonance'), audioCtx.currentTime);
+
+  const attack = getParam('attack') / 1000;
+  const decay = getParam('decay') / 1000;
+  const sustain = getParam('sustain') / 100;
+  const now = audioCtx.currentTime;
+
+  gain.gain.setValueAtTime(0, now);
+  gain.gain.linearRampToValueAtTime(0.25, now + attack);
+  gain.gain.exponentialRampToValueAtTime(0.25 * sustain + 0.001, now + attack + decay);
+
+  osc.connect(filter);
+  filter.connect(gain);
+  gain.connect(audioCtx.destination);
+
+  osc.start();
+
+  activeVoices.set(freq, { osc, gain, filter });
+}
+
+function stopNoteLocal(freq) {
+  const voice = activeVoices.get(freq);
+  if (!voice) return;
+
+  const release = getParam('release') / 1000;
+  const now = audioCtx.currentTime;
+
+  voice.gain.gain.cancelScheduledValues(now);
+  voice.gain.gain.setValueAtTime(voice.gain.gain.value, now);
+  voice.gain.gain.exponentialRampToValueAtTime(0.001, now + release);
+
+  voice.osc.stop(now + release + 0.05);
+
+  setTimeout(() => {
+    voice.osc.disconnect();
+    voice.filter.disconnect();
+    voice.gain.disconnect();
+  }, (release + 0.1) * 1000);
+
+  activeVoices.delete(freq);
+}
+
+// ===================== Keyboard =====================
+const notes = [
+  { note: 'C', freq: 261.63, type: 'white' },
+  { note: 'C#', freq: 277.18, type: 'black' },
+  { note: 'D', freq: 293.66, type: 'white' },
+  { note: 'D#', freq: 311.13, type: 'black' },
+  { note: 'E', freq: 329.63, type: 'white' },
+  { note: 'F', freq: 349.23, type: 'white' },
+  { note: 'F#', freq: 369.99, type: 'black' },
+  { note: 'G', freq: 392.00, type: 'white' },
+  { note: 'G#', freq: 415.30, type: 'black' },
+  { note: 'A', freq: 440.00, type: 'white' },
+  { note: 'A#', freq: 466.16, type: 'black' },
+  { note: 'B', freq: 493.88, type: 'white' },
+  { note: 'C2', freq: 523.25, type: 'white' },
+];
+
+function buildKeyboard() {
+  const kb = document.getElementById('keyboard');
+  kb.innerHTML = '';
+
+  notes.forEach(n => {
+    const btn = document.createElement('button');
+    btn.className = 'key ' + (n.type === 'black' ? 'black' : '');
+    btn.textContent = n.note;
+    btn.dataset.freq = n.freq;
+
+    const start = (e) => {
+      e.preventDefault();
+      btn.classList.add('pressed');
+      playNoteLocal(n.freq);
+      send({ type: 'noteOn', freq: n.freq });
+    };
+
+    const end = (e) => {
+      e.preventDefault();
+      btn.classList.remove('pressed');
+      stopNoteLocal(n.freq);
+      send({ type: 'noteOff', freq: n.freq });
+    };
+
+    btn.addEventListener('mousedown', start);
+    btn.addEventListener('mouseup', end);
+    btn.addEventListener('mouseleave', end);
+    btn.addEventListener('touchstart', start);
+    btn.addEventListener('touchend', end);
+
+    kb.appendChild(btn);
+  });
+}
+
+function visualKeyDown(freq) {
+  document.querySelectorAll('.key').forEach(k => {
+    if (parseFloat(k.dataset.freq) === freq) k.classList.add('pressed');
+  });
+}
+
+function visualKeyUp(freq) {
+  document.querySelectorAll('.key').forEach(k => {
+    if (parseFloat(k.dataset.freq) === freq) k.classList.remove('pressed');
+  });
+}
+
+// ===================== Param Sync =====================
+let paramSendTimeout = null;
+
+function paramChange() {
+  document.getElementById('attack-val').textContent = getParam('attack') + 'ms';
+  document.getElementById('decay-val').textContent = getParam('decay') + 'ms';
+  document.getElementById('sustain-val').textContent = getParam('sustain') + '%';
+  document.getElementById('release-val').textContent = getParam('release') + 'ms';
+  document.getElementById('cutoff-val').textContent = getParam('cutoff') + 'Hz';
+  document.getElementById('resonance-val').textContent = getParam('resonance');
+
+  clearTimeout(paramSendTimeout);
+  paramSendTimeout = setTimeout(() => {
+    send({ type: 'param', key: 'waveform', value: document.getElementById('waveform').value });
+    send({ type: 'param', key: 'attack', value: getParam('attack') });
+    send({ type: 'param', key: 'decay', value: getParam('decay') });
+    send({ type: 'param', key: 'sustain', value: getParam('sustain') });
+    send({ type: 'param', key: 'release', value: getParam('release') });
+    send({ type: 'param', key: 'cutoff', value: getParam('cutoff') });
+    send({ type: 'param', key: 'resonance', value: getParam('resonance') });
+  }, 100);
+}
+
+function applyRemoteParam(key, value) {
+  const el = document.getElementById(key);
+  if (!el) return;
+  if (el.type === 'select-one') {
+    el.value = value;
+  } else {
+    el.value = value;
+  }
+  // 表示更新
+  if (key === 'attack') document.getElementById('attack-val').textContent = value + 'ms';
+  if (key === 'decay') document.getElementById('decay-val').textContent = value + 'ms';
+  if (key === 'sustain') document.getElementById('sustain-val').textContent = value + '%';
+  if (key === 'release') document.getElementById('release-val').textContent = value + 'ms';
+  if (key === 'cutoff') document.getElementById('cutoff-val').textContent = value + 'Hz';
+  if (key === 'resonance') document.getElementById('resonance-val').textContent = value;
+}
+</script>
+
+</body>
+</html>
